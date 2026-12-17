@@ -1,8 +1,20 @@
 version: 2
 updates:
+  # The packages in /, Benchmarks and Examples have no remote dependencies, so only the
+  # workflow actions need updates.
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+      day: monday
+    # Let a new action release settle for three weeks first; security updates skip the wait.
+    cooldown:
+      default-days: 21
+    groups:
+      actions:
+        patterns: ["*"]
+      actions-security:
+        applies-to: security-updates
+        patterns: ["*"]
     assignees:
       - ivan-magda
