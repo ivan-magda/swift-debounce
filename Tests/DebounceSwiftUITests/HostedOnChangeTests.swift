@@ -88,7 +88,7 @@ final class Host {
         window.makeKeyAndVisible()
     }
 
-    /// Give each edit its own view update. Sleeping between edits can split a burst on a busy runner.
+    /// Render each edit and confirm that SwiftUI saw it before the next step.
     @available(iOS 17, tvOS 17, visionOS 1, *)
     func changeQuery(to query: String, on screen: Screen) async throws {
         screen.query = query
@@ -119,7 +119,8 @@ struct HostedOnChangeTests {
     @available(iOS 17, tvOS 17, visionOS 1, *)
     @Test func burstOfChangesRunsTheActionOnceWithTheLatestValue() async throws {
         let screen = Screen()
-        let host = Host(Root(screen: screen))
+        // A slow layout still counts toward the quiet period. CI simulators have stalled for over 1 s.
+        let host = Host(Root(screen: screen, interval: .seconds(3)))
         defer { host.close() }
         try #require(await eventually { screen.appearances > 0 }, "the view is on screen")
 
