@@ -2,13 +2,12 @@ import Foundation
 import Testing
 
 extension Tag {
-    /// Tests that depend on real time. They use wide margins and run one at a time.
+    /// Tests that depend on real time.
     @Tag static var timing: Self
 }
 
-/// Parent of every suite that depends on real time. `.serialized` only orders the tests inside one
-/// suite hierarchy, so all timing suites live under this one to run strictly one at a time.
-@Suite(.serialized, .tags(.timing))
+/// Each suite serializes its own timing tests. The two suites have independent pacers and recorders.
+@Suite(.tags(.timing))
 enum TimingTests {}
 
 /// Thread-safe list of recorded events.

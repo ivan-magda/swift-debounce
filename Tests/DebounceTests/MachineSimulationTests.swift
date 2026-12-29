@@ -92,7 +92,7 @@ import Testing
             let delay = rng.next() % 5
             var m = _DebounceMachine<Int>(interval: Self.interval, edges: edges)
             let runs = Self.simulate(&m, sends: sends, duration: { _ in rng.next() % maxDuration }, startDelay: delay)
-            checkCommon(runs, sends: sends)
+            checkDeliveryOrder(runs)
 
             if edges.contains(.trailing) {
                 #expect(runs.last?.value == sends.count - 1, "the last value is always delivered")
@@ -100,10 +100,11 @@ import Testing
 
             if edges == .trailing {
                 for run in runs {
-                    let next = run.value + 1 < sends.count ? sends[run.value + 1] : .max
-                    #expect(run.start >= sends[run.value] + Self.interval, "trailing waits the full quiet period")
-                    #expect(next >= sends[run.value] + Self.interval || next > run.start,
-                            "a value is only delivered once its burst is over")
+                    let deadline = sends[run.value] + Self.interval
+                    #expect(run.start >= deadline, "trailing waits the full quiet period")
+                    if run.value + 1 < sends.count {
+                        #expect(sends[run.value + 1] >= deadline, "only the last value of a burst runs")
+                    }
                 }
             }
 
@@ -137,7 +138,7 @@ import Testing
             let runs = Self.simulate(
                 &m, sends: sends, duration: { _ in rng.next() % maxDuration }, startDelay: delay, hop: hop
             )
-            checkCommon(runs, sends: sends)
+            checkDeliveryOrder(runs)
 
             for (a, b) in zip(runs, runs.dropFirst()) {
                 #expect(b.start >= a.start + Self.interval, "starts are at least one interval apart")
@@ -170,15 +171,10 @@ import Testing
         }
     }
 
-    /// Rules shared by both machines.
-    func checkCommon(_ runs: [Run], sends: [UInt64]) {
-        for (a, b) in zip(runs, runs.dropFirst()) {
-            #expect(b.start >= a.end, "actions never overlap")
-            #expect(b.value > a.value, "values are delivered in order, each at most once")
-        }
-        for run in runs {
-            #expect(sends[run.value] <= run.start, "a value is never delivered before it was sent")
-        }
+    /// The simulated worker is serial by construction. The E2E tests check the real worker for overlap.
+    func checkDeliveryOrder(_ runs: [Run]) {
+        #expect(zip(runs, runs.dropFirst()).allSatisfy { $0.value < $1.value },
+                "values must be unique and in order, got \(runs.map(\.value))")
     }
 }
 

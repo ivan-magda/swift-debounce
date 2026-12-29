@@ -4,7 +4,7 @@ import Testing
 
 /// End-to-end tests through the public API only, in real time.
 extension TimingTests {
-    @Suite struct DebouncerE2ETests {
+    @Suite(.serialized) struct DebouncerE2ETests {
         // MARK: Typical use
 
         @MainActor
