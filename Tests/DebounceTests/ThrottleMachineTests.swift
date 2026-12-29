@@ -72,14 +72,16 @@ import Testing
         var m = machine(.leading)
         _ = m.send("a", now: 0)
         #expect(m.next(now: 0) == .run("a"))
+        #expect(m.next(now: 30) == .sleep(until: 100))
         // the window ended at 100 but the worker hasn't woken up yet
         _ = m.send("b", now: 130)
         #expect(m.next(now: 130) == .run("b"))
     }
 
-    @Test func valuesSentAfterTheWindowWhileASlowActionRunsKeepOnlyTheLatest() {
+    @Test(arguments: [TriggerEdges.leading, [.leading, .trailing]])
+    func valuesSentAfterTheWindowWhileASlowActionRunsKeepOnlyTheLatest(edges: TriggerEdges) {
         // "a" runs from 0 to 300, longer than the interval.
-        var m = machine()
+        var m = machine(edges)
         _ = m.send("a", now: 0)
         #expect(m.next(now: 0) == .run("a"))
         _ = m.send("b", now: 50)
@@ -88,16 +90,6 @@ import Testing
         #expect(m.next(now: 300) == .run("d"), "the latest value runs as soon as the action returns")
         #expect(m.next(now: 310) == .sleep(until: 400))
         #expect(m.next(now: 400) == .exit)
-    }
-
-    @Test func leadingOnlyValueAfterTheWindowWaitsForASlowAction() {
-        var m = machine(.leading)
-        _ = m.send("a", now: 0)
-        #expect(m.next(now: 0) == .run("a"))
-        _ = m.send("b", now: 50)  // inside the window: dropped
-        _ = m.send("c", now: 200) // after the window, while "a" still runs
-        _ = m.send("d", now: 250)
-        #expect(m.next(now: 300) == .run("d"))
     }
 
     // The action starts on its own actor. When that actor is busy, the start comes later than the

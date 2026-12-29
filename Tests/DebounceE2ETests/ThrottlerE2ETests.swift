@@ -4,7 +4,7 @@ import Testing
 
 /// End-to-end tests through the public API only, in real time.
 extension TimingTests {
-    @Suite struct ThrottlerE2ETests {
+    @Suite(.serialized) struct ThrottlerE2ETests {
         struct Start: Sendable { let value: Int; let time: UInt64 }
 
         @Test func steadyStreamRunsAtMostOncePerInterval() async {

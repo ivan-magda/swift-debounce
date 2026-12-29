@@ -5,41 +5,26 @@ import Testing
 @MainActor
 @Suite struct PacingHandleTests {
     @available(macOS 14, iOS 17, tvOS 17, watchOS 10, visionOS 1, *)
-    @Test func cancelCancelsThePacer() throws {
+    @Test func modifierKeepsWorkingAfterCancel() async throws {
         let factory = FakePacerFactory<Int>()
         let state = factory.makeState()
         let handle = PacingHandle()
-        state.update(value: 0, configuration: debounce300, handle: handle) { _, _ in }
-        state.changed(to: 1)
+        let calls = Calls<Int>()
+        state.update(value: 0, configuration: debounce300, handle: handle) { calls.record($0, $1) }
 
+        handle.cancel()
+        #expect(factory.pacers.isEmpty, "cancelling before the first change creates no work")
+
+        state.changed(to: 1)
         handle.cancel()
         let pacer = try #require(factory.last)
         #expect(pacer.cancelCount == 1)
-    }
 
-    @available(macOS 14, iOS 17, tvOS 17, watchOS 10, visionOS 1, *)
-    @Test func cancelBeforeTheFirstChangeDoesNothing() {
-        let factory = FakePacerFactory<Int>()
-        let state = factory.makeState()
-        let handle = PacingHandle()
-        state.update(value: 0, configuration: debounce300, handle: handle) { _, _ in }
-
-        handle.cancel()
-        #expect(factory.pacers.isEmpty)
-    }
-
-    @available(macOS 14, iOS 17, tvOS 17, watchOS 10, visionOS 1, *)
-    @Test func modifierKeepsWorkingAfterCancel() throws {
-        let factory = FakePacerFactory<Int>()
-        let state = factory.makeState()
-        let handle = PacingHandle()
-        state.update(value: 0, configuration: debounce300, handle: handle) { _, _ in }
-        state.changed(to: 1)
-        handle.cancel()
         state.changed(to: 2)
-
-        let pacer = try #require(factory.last)
         #expect(pacer.sent.map(\.value) == [1, 2])
+        await pacer.deliver(try #require(pacer.sent.last))
+        #expect(calls.arguments.map(\.old) == [0])
+        #expect(calls.arguments.map(\.new) == [2])
     }
 
     @available(macOS 14, iOS 17, tvOS 17, watchOS 10, visionOS 1, *)

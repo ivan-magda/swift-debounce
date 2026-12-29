@@ -88,6 +88,25 @@ final class Host {
         window.makeKeyAndVisible()
     }
 
+    /// Render each edit and confirm that SwiftUI saw it before the next step.
+    @available(iOS 17, tvOS 17, visionOS 1, *)
+    func changeQuery(to query: String, on screen: Screen) async throws {
+        screen.query = query
+        let view = window.rootViewController?.view
+        view?.setNeedsLayout()
+        view?.layoutIfNeeded()
+        try #require(await eventually { screen.seenQuery == query }, "the field saw the change")
+    }
+
+    @available(iOS 17, tvOS 17, visionOS 1, *)
+    func leaveQueryPending(_ query: String, on screen: Screen) async throws {
+        try #require(await eventually { screen.appearances > 0 }, "the view is on screen")
+        try await changeQuery(to: query, on: screen)
+        // Give a premature main-actor action time to run before the next step could cancel it.
+        await pause(milliseconds: 50)
+        try #require(screen.events.isEmpty, "the search should still be pending")
+    }
+
     func close() {
         window.isHidden = true
         window.rootViewController = nil
@@ -100,24 +119,20 @@ struct HostedOnChangeTests {
     @available(iOS 17, tvOS 17, visionOS 1, *)
     @Test func burstOfChangesRunsTheActionOnceWithTheLatestValue() async throws {
         let screen = Screen()
-        // The burst has three gaps; a stall in any of them that outlasts the interval splits it.
-        // CI simulators have stalled for over 1 s, so this test waits longer.
+        // A slow layout still counts toward the quiet period. CI simulators have stalled for over 1 s.
         let host = Host(Root(screen: screen, interval: .seconds(3)))
         defer { host.close() }
         try #require(await eventually { screen.appearances > 0 }, "the view is on screen")
 
         for query in ["S", "Sw", "Swi", "Swift"] {
-            screen.query = query
-            await pause(milliseconds: 20)
+            try await host.changeQuery(to: query, on: screen)
         }
-        #expect(await eventually(timeout: 8_000) { screen.events == ["v1 ->Swift"] })
-        await pause(milliseconds: 1_500)
-        #expect(screen.events == ["v1 ->Swift"], "nothing else runs")
+        try #require(await eventually(timeout: 8_000) { screen.events == ["v1 ->Swift"] })
 
         screen.query = "SwiftUI"
         #expect(
-            await eventually(timeout: 8_000) { screen.events.last == "v1 Swift->SwiftUI" },
-            "oldValue is the last handled value"
+            await eventually(timeout: 8_000) { screen.events == ["v1 ->Swift", "v1 Swift->SwiftUI"] },
+            "each burst runs once and oldValue is the last handled value"
         )
     }
 
@@ -126,10 +141,8 @@ struct HostedOnChangeTests {
         let screen = Screen()
         let host = Host(Root(screen: screen))
         defer { host.close() }
-        try #require(await eventually { screen.appearances > 0 }, "the view is on screen")
+        try await host.leaveQueryPending("S", on: screen)
 
-        screen.query = "S"
-        await pause(milliseconds: 50)
         screen.showsSearch = false
         await pause(milliseconds: 2_000)
         #expect(screen.events.isEmpty)
@@ -153,10 +166,8 @@ struct HostedOnChangeTests {
         let screen = Screen()
         let host = Host(Root(screen: screen))
         defer { host.close() }
-        try #require(await eventually { screen.appearances > 0 }, "the view is on screen")
+        try await host.leaveQueryPending("S", on: screen)
 
-        screen.query = "S"
-        await pause(milliseconds: 50)
         screen.searchID += 1
         await pause(milliseconds: 2_000)
         #expect(screen.events.isEmpty, "the old identity's pending value is dropped")
@@ -172,10 +183,7 @@ struct HostedOnChangeTests {
         defer { host.close() }
         try #require(await eventually { screen.appearances > 0 }, "the view is on screen")
 
-        screen.query = "S"
-        // Push only once the field has seen the change: set in the same turn, SwiftUI can apply
-        // both in one update and never show the change to the covered field.
-        try #require(await eventually { screen.seenQuery == "S" }, "the field saw the change")
+        try await host.changeQuery(to: "S", on: screen)
         screen.path.append(1)
         #expect(await eventually { screen.events == ["v1 ->S"] })
     }
@@ -206,10 +214,8 @@ struct HostedOnChangeTests {
         let screen = Screen()
         let host = Host(Root(screen: screen))
         defer { host.close() }
-        try #require(await eventually { screen.appearances > 0 }, "the view is on screen")
+        try await host.leaveQueryPending("S", on: screen)
 
-        screen.query = "S"
-        await pause(milliseconds: 50)
         screen.prefix = "v2" // the parent re-renders the field with a new closure; the value stays
         #expect(await eventually { screen.events == ["v2 ->S"] })
     }
@@ -220,10 +226,8 @@ struct HostedOnChangeTests {
         let handle = PacingHandle()
         let host = Host(Root(screen: screen, handle: handle))
         defer { host.close() }
-        try #require(await eventually { screen.appearances > 0 }, "the view is on screen")
+        try await host.leaveQueryPending("S", on: screen)
 
-        screen.query = "S"
-        await pause(milliseconds: 50)
         handle.cancel()
         await pause(milliseconds: 2_000)
         #expect(screen.events.isEmpty)

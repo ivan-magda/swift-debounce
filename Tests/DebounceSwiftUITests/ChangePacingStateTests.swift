@@ -52,34 +52,42 @@ final class Calls<Value: Sendable> {
 @MainActor
 @Suite struct ChangePacingStateTests {
     @available(macOS 14, iOS 17, tvOS 17, watchOS 10, visionOS 1, *)
-    @Test func pacerIsCreatedOnTheFirstChangeWithTheConfiguration() throws {
+    @Test func pacerIsCreatedLazilyAndReusedForTheSameConfiguration() throws {
         let factory = FakePacerFactory<String>()
         let state = factory.makeState()
+        state.update(value: "", configuration: throttle100, handle: nil) { _, _ in }
         state.update(value: "", configuration: debounce300, handle: nil) { _, _ in }
         #expect(factory.pacers.isEmpty, "no pacer until the value changes")
 
         state.changed(to: "S")
         let pacer = try #require(factory.last)
         #expect(pacer.configuration as? _PacingConfiguration == debounce300)
-        #expect(pacer.sent.map(\.value) == ["S"])
+        state.update(value: "S", configuration: debounce300, handle: nil) { _, _ in }
+        state.changed(to: "Sw")
+
+        #expect(factory.pacers.count == 1)
+        #expect(pacer.cancelCount == 0)
+        #expect(pacer.sent.map(\.value) == ["S", "Sw"])
     }
 
+    /// Deleting the "S" returns to the original value, but the change still needs to run.
     @available(macOS 14, iOS 17, tvOS 17, watchOS 10, visionOS 1, *)
-    @Test func oldValueIsTheValueOfTheLastFinishedAction() async throws {
+    @Test(arguments: ["Sw", ""])
+    func oldValueIsTheValueOfTheLastFinishedAction(firstQuery: String) async throws {
         let factory = FakePacerFactory<String>()
         let state = factory.makeState()
         let calls = Calls<String>()
         state.update(value: "", configuration: debounce300, handle: nil) { calls.record($0, $1) }
 
         state.changed(to: "S")
-        state.changed(to: "Sw")
+        state.changed(to: firstQuery)
         let pacer = try #require(factory.last)
-        await pacer.deliver(pacer.sent[1])
+        await pacer.deliver(try #require(pacer.sent.last))
         state.changed(to: "Swi")
-        await pacer.deliver(pacer.sent[2])
+        await pacer.deliver(try #require(pacer.sent.last))
 
-        #expect(calls.arguments.map(\.old) == ["", "Sw"], "intermediate values are not old values")
-        #expect(calls.arguments.map(\.new) == ["Sw", "Swi"])
+        #expect(calls.arguments.map(\.old) == ["", firstQuery], "intermediate values are not old values")
+        #expect(calls.arguments.map(\.new) == [firstQuery, "Swi"])
     }
 
     @available(macOS 14, iOS 17, tvOS 17, watchOS 10, visionOS 1, *)
@@ -133,20 +141,6 @@ final class Calls<Value: Sendable> {
     }
 
     @available(macOS 14, iOS 17, tvOS 17, watchOS 10, visionOS 1, *)
-    @Test func sameConfigurationKeepsThePacer() throws {
-        let factory = FakePacerFactory<Int>()
-        let state = factory.makeState()
-        state.update(value: 0, configuration: debounce300, handle: nil) { _, _ in }
-        state.changed(to: 1)
-        state.update(value: 1, configuration: debounce300, handle: nil) { _, _ in }
-        state.changed(to: 2)
-
-        #expect(factory.pacers.count == 1)
-        let pacer = try #require(factory.last)
-        #expect(pacer.cancelCount == 0)
-    }
-
-    @available(macOS 14, iOS 17, tvOS 17, watchOS 10, visionOS 1, *)
     @Test func newConfigurationReplacesThePacerAndKeepsTheUnhandledValue() throws {
         let factory = FakePacerFactory<Int>()
         let state = factory.makeState()
@@ -173,15 +167,6 @@ final class Calls<Value: Sendable> {
 
         #expect(first.cancelCount == 1)
         #expect(factory.pacers.count == 1, "nothing to deliver, so the new pacer waits for a change")
-    }
-
-    @available(macOS 14, iOS 17, tvOS 17, watchOS 10, visionOS 1, *)
-    @Test func newConfigurationBeforeAnyChangeCreatesNoPacer() {
-        let factory = FakePacerFactory<Int>()
-        let state = factory.makeState()
-        state.update(value: 0, configuration: debounce300, handle: nil) { _, _ in }
-        state.update(value: 0, configuration: throttle100, handle: nil) { _, _ in }
-        #expect(factory.pacers.isEmpty)
     }
 
     /// A new pacer only gets the latest change, and only once the old pacer's action returned, even
@@ -243,20 +228,6 @@ final class Calls<Value: Sendable> {
         await oldAction.value
 
         #expect(factory.pacers.count == 1, "the cancelled change isn't sent to a new pacer")
-    }
-
-    @available(macOS 14, iOS 17, tvOS 17, watchOS 10, visionOS 1, *)
-    @Test func sameValueAsTheHandledOneIsStillDelivered() async throws {
-        let factory = FakePacerFactory<Int>()
-        let state = factory.makeState()
-        let calls = Calls<Int>()
-        state.update(value: 0, configuration: debounce300, handle: nil) { calls.record($0, $1) }
-        state.changed(to: 1)
-        state.changed(to: 0)
-        let pacer = try #require(factory.last)
-        await pacer.deliver(pacer.sent[1])
-        #expect(calls.arguments.map(\.old) == [0])
-        #expect(calls.arguments.map(\.new) == [0])
     }
 
     /// The real pacer's action points back at the state; that reference must not keep it alive.

@@ -12,16 +12,10 @@ import Testing
         #expect(m.send("a", now: 0) == true, "the first value starts a worker")
         #expect(m.send("b", now: 50) == false, "the worker is already running")
         #expect(m.next(now: 50) == .sleep(until: 150), "each value extends the burst")
+        #expect(m.next(now: 149) == .sleep(until: 150), "an early wake-up must wait the last tick")
         #expect(m.next(now: 150) == .run("b"))
         #expect(m.next(now: 160) == .exit)
         #expect(!m.isWorkerActive)
-    }
-
-    @Test func trailingWaitsForEarlyWakeUps() {
-        var m = machine()
-        _ = m.send("a", now: 0)
-        #expect(m.next(now: 99) == .sleep(until: 100))
-        #expect(m.next(now: 100) == .run("a"))
     }
 
     @Test func valueSentWhileActionRunsWaitsForTheQuietPeriod() {
